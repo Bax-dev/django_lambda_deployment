@@ -1,0 +1,88 @@
+name: Build and Deploy to AWS Lambda
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:  # Allow manual triggering
+
+env:
+  AWS_REGION: us-east-1
+  STACK_NAME: django-lambda-stack
+  PYTHON_VERSION: '3.12'
+
+jobs:
+  deploy:
+    name: Build and Deploy
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Install SAM CLI
+        run: |
+          pip install aws-sam-cli
+
+      - name: Verify SAM CLI installation
+        run: |
+          sam --version
+
+      - name: SAM Build
+        run: |
+          sam build --use-container
+
+      - name: SAM Deploy
+        env:
+          MONGODB_HOST: ${{ secrets.MONGODB_HOST }}
+          MONGODB_DATABASE: ${{ secrets.MONGODB_DATABASE }}
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
+        run: |
+          sam deploy \
+            --stack-name ${{ env.STACK_NAME }} \
+            --region ${{ env.AWS_REGION }} \
+            --capabilities CAPABILITY_IAM \
+            --no-confirm-changeset \
+            --no-fail-on-empty-changeset \
+            --resolve-s3 \
+            --parameter-overrides \
+              "MongoDBHost=${{ secrets.MONGODB_HOST }}" \
+              "MongoDBDatabase=${{ secrets.MONGODB_DATABASE }}" \
+              "SecretKey=${{ secrets.SECRET_KEY }}"
+
+      - name: Get API URL
+        id: get-api-url
+        run: |
+          API_URL=$(aws cloudformation describe-stacks \
+            --stack-name ${{ env.STACK_NAME }} \
+            --region ${{ env.AWS_REGION }} \
+            --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" \
+            --output text)
+          echo "api_url=$API_URL" >> $GITHUB_OUTPUT
+          echo "API deployed successfully!"
+          echo " API URL: $API_URL"
+
+      - name: Deployment Summary
+        run: |
+          echo "## 🚀 Deployment Successful!" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**API URL:** ${{ steps.get-api-url.outputs.api_url }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Endpoints:**" >> $GITHUB_STEP_SUMMARY
+          echo "- API: ${{ steps.get-api-url.outputs.api_url }}api/" >> $GITHUB_STEP_SUMMARY
+          echo "- Swagger: ${{ steps.get-api-url.outputs.api_url }}swagger/" >> $GITHUB_STEP_SUMMARY
+          echo "- ReDoc: ${{ steps.get-api-url.outputs.api_url }}redoc/" >> $GITHUB_STEP_SUMMARY
+

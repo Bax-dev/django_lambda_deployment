@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ title|default:"Swagger UI" }}</title>
+  
+  <!-- Swagger UI CSS from CDN -->
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.10.3/swagger-ui.css" />
+  <link rel="icon" type="image/png" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.10.3/favicon-32x32.png" sizes="32x32" />
+  <link rel="icon" type="image/png" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.10.3/favicon-16x16.png" sizes="16x16" />
+  
+  <style>
+    html {
+      box-sizing: border-box;
+      overflow: -moz-scrollbars-vertical;
+      overflow-y: scroll;
+    }
+    *, *:before, *:after {
+      box-sizing: inherit;
+    }
+    body {
+      margin: 0;
+      background: #fafafa;
+    }
+    #swagger-ui {
+      padding: 20px 0;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="swagger-ui" 
+       data-schema-url="{{ schema_url }}"
+       data-use-session-auth="{% if USE_SESSION_AUTH %}true{% else %}false{% endif %}"
+       data-csrf-token="{{ csrf_token }}"
+       data-user-authenticated="{% if user.is_authenticated %}true{% else %}false{% endif %}"
+       data-auth-token="{% if user.is_authenticated %}{{ request.user.auth_token }}{% endif %}"></div>
+
+  <!-- Swagger UI JavaScript from CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.10.3/swagger-ui-bundle.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.10.3/swagger-ui-standalone-preset.js"></script>
+  
+  <!-- Django template variables -->
+  <script type="application/json" id="swagger-config">
+    {
+      "securityDefinitions": {% if security_definitions_json %}{{ security_definitions_json|safe }}{% else %}{}{% endif %}
+    }
+  </script>
+  
+  <script>
+    window.onload = function() {
+      // Get configuration from data attributes
+      var swaggerContainer = document.getElementById('swagger-ui');
+      var schemaUrl = swaggerContainer.getAttribute('data-schema-url');
+      var useSessionAuth = swaggerContainer.getAttribute('data-use-session-auth') === 'true';
+      var csrfToken = swaggerContainer.getAttribute('data-csrf-token') || '';
+      var userAuthenticated = swaggerContainer.getAttribute('data-user-authenticated') === 'true';
+      var authToken = swaggerContainer.getAttribute('data-auth-token') || '';
+      
+      // Get security definitions from JSON script tag
+      var configScript = document.getElementById('swagger-config');
+      var securityDefinitions = {};
+      if (configScript) {
+        try {
+          var configData = JSON.parse(configScript.textContent);
+          securityDefinitions = configData.securityDefinitions || {};
+        } catch (e) {
+          console.warn("Failed to parse security definitions:", e);
+        }
+      }
+      
+      // Swagger UI configuration
+      var config = {
+        url: schemaUrl,
+        dom_id: '#swagger-ui',
+        deepLinking: true,
+        presets: [
+          SwaggerUIBundle.presets.apis,
+          SwaggerUIStandalonePreset
+        ],
+        plugins: [
+          SwaggerUIBundle.plugins.DownloadUrl
+        ],
+        layout: "StandaloneLayout",
+        validatorUrl: null,
+        tryItOutEnabled: true,
+        supportedSubmitMethods: ['get', 'post', 'put', 'delete', 'patch'],
+        docExpansion: 'none',
+        filter: true,
+        showExtensions: true,
+        showCommonExtensions: true,
+        requestInterceptor: function(request) {
+          if (useSessionAuth && csrfToken) {
+            request.headers['X-CSRFToken'] = csrfToken;
+          }
+          return request;
+        },
+        responseInterceptor: function(response) {
+          return response;
+        },
+        onComplete: function() {
+          console.log("Swagger UI loaded successfully");
+          if (userAuthenticated && authToken) {
+            ui.preauthorizeApiKey("Bearer", authToken);
+          }
+        },
+        onFailure: function(data) {
+          console.error("Failed to load Swagger UI:", data);
+        }
+      };
+
+      // Add security definitions if available
+      if (securityDefinitions && Object.keys(securityDefinitions).length > 0) {
+        config.securityDefinitions = securityDefinitions;
+      }
+
+      // Initialize Swagger UI
+      var ui = SwaggerUIBundle(config);
+    };
+  </script>
+</body>
+</html>
